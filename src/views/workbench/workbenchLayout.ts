@@ -4,6 +4,7 @@
  */
 
 import { escapeHtml, icon } from '../../components/icons';
+import type { SqlDialect } from '../../types';
 
 export interface WorkbenchLayoutProps {
   backHref: string;
@@ -13,9 +14,49 @@ export interface WorkbenchLayoutProps {
   splitX: number;
   splitY: number;
   langLabel: string;
+  isSql: boolean;
+  sqlDialect: SqlDialect;
+  hasMssqlConfig: boolean;
   leftPanelTabsHtml: string;
   leftPanelBodyHtml: string;
   consoleHeaderHtml: string;
+}
+
+function renderEditorLanguageControl(props: WorkbenchLayoutProps): string {
+  if (!props.isSql) {
+    return `
+      <span class="px-2.5 py-1 rounded bg-[#182234] border border-[#25314a] text-white font-semibold text-xs flex items-center gap-1">
+        ${escapeHtml(props.langLabel)}
+      </span>
+    `;
+  }
+
+  const isMssql = props.sqlDialect === 'mssql';
+  const cfgBtnClass = props.hasMssqlConfig
+    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20';
+  const dotClass = props.hasMssqlConfig ? 'bg-emerald-400' : 'bg-amber-400';
+  const cfgLabel = props.hasMssqlConfig ? 'MSSQL Configured' : 'Configure MSSQL';
+
+  return `
+    <select
+      id="sql-dialect-select"
+      aria-label="SQL dialect"
+      class="px-2.5 py-1 rounded bg-[#182234] border border-[#25314a] text-white font-semibold text-xs outline-none focus:border-emerald-500 cursor-pointer"
+    >
+      <option value="postgresql" ${!isMssql ? 'selected' : ''}>PostgreSQL</option>
+      <option value="mssql" ${isMssql ? 'selected' : ''}>SQL Server (T-SQL)</option>
+    </select>
+    <button
+      type="button"
+      id="mssql-config-btn"
+      title="Configure external SQL Server connection string"
+      class="${isMssql ? 'inline-flex' : 'hidden'} items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${cfgBtnClass}"
+    >
+      <span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>
+      <span>${cfgLabel}</span>
+    </button>
+  `;
 }
 
 export function renderWorkbenchLayout(props: WorkbenchLayoutProps): string {
@@ -60,9 +101,7 @@ export function renderWorkbenchLayout(props: WorkbenchLayoutProps): string {
             <!-- Editor Top Bar -->
             <div class="h-10 flex-none flex items-center justify-between px-3 text-xs bg-[#0c1626] border-b border-[#1b2740] gap-2">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-1 rounded bg-[#182234] border border-[#25314a] text-white font-semibold text-xs flex items-center gap-1">
-                  ${escapeHtml(props.langLabel)}
-                </span>
+                ${renderEditorLanguageControl(props)}
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#182234] text-[#8d9bb3]">Auto</span>
               </div>
 

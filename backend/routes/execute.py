@@ -5,9 +5,12 @@ from sqlalchemy.orm import Session
 from backend.db.database import get_db_session
 from backend.db.queries.problems import get_coding_problem
 from backend.db.queries.submissions import record_submission
+from backend.runner.mssql import check_mssql_connection, run_mssql_sandbox
 from backend.runner.postgres import run_sql_sandbox
 from backend.runner.python import run_python_sandbox
 from backend.schemas.execute import (
+    MssqlTestRequest,
+    MssqlTestResponse,
     PythonRunRequest,
     PythonRunResponse,
     SqlRow,
@@ -18,12 +21,23 @@ from backend.schemas.execute import (
 router = APIRouter(prefix="/run", tags=["execute"])
 
 
+@router.post("/mssql/test", response_model=MssqlTestResponse)
+def check_mssql_endpoint(payload: MssqlTestRequest) -> MssqlTestResponse:
+    """Tests connectivity against a user-supplied external SQL Server connection string."""
+    result = check_mssql_connection(connection_string=payload.connection_string)
+    return MssqlTestResponse(
+        connected=result["connected"],
+        server_version=result["server_version"],
+        error=result["error"],
+    )
+
+
 @router.post("/sql", response_model=SqlRunResponse)
 def execute_sql(
     payload: SqlRunRequest,
     db: Session = Depends(get_db_session),
 ) -> SqlRunResponse:
-    """Executes analytical SQL in an isolated rollback transaction on PostgreSQL."""
+    """Executes analytical SQL in an isolated rollback transaction on PostgreSQL or MSSQL."""
     prob = get_coding_problem(db, payload.problem_id)
     if not prob:
         raise HTTPException(
@@ -45,19 +59,29 @@ def execute_sql(
     setup_sql = prob.get("setup_sql")
     canonical_sql = prob.get("canonical_solution")
 
-    result = run_sql_sandbox(
-        user_sql=payload.user_sql,
-        setup_sql=setup_sql if isinstance(setup_sql, str) else None,
-        canonical_sql=canonical_sql if isinstance(canonical_sql, str) else None,
-        expected_rows=expected_rows,
-    )
+    if payload.dialect == "mssql":
+        result = run_mssql_sandbox(
+            user_sql=payload.user_sql,
+            setup_sql=setup_sql if isinstance(setup_sql, str) else None,
+            expected_rows=expected_rows,
+            connection_string=payload.connection_string,
+        )
+        submission_lang = "T-SQL"
+    else:
+        result = run_sql_sandbox(
+            user_sql=payload.user_sql,
+            setup_sql=setup_sql if isinstance(setup_sql, str) else None,
+            canonical_sql=canonical_sql if isinstance(canonical_sql, str) else None,
+            expected_rows=expected_rows,
+        )
+        submission_lang = "SQL"
 
     # Record submission attempt only if is_submission is requested
     if payload.is_submission:
         record_submission(
             db=db,
             problem_id=payload.problem_id,
-            language="SQL",
+            language=submission_lang,
             status=result["status"],
             runtime_ms=result["runtime_ms"],
             submitted_code=payload.user_sql,

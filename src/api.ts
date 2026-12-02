@@ -3,6 +3,7 @@ import type {
   FastApiErrorPayload,
   FastApiValidationError,
   HealthResponse,
+  MssqlTestResponse,
   PracticeTopicCard,
   PythonRunRequest,
   PythonRunResponse,
@@ -171,6 +172,15 @@ export async function runSql(data: SqlRunRequest): Promise<SqlRunResponse> {
   return apiRequest<SqlRunResponse>('/api/run/sql', {
     method: 'POST',
     body: JSON.stringify(data),
+  });
+}
+
+export async function testMssqlConnection(
+  connectionString?: string
+): Promise<MssqlTestResponse> {
+  return apiRequest<MssqlTestResponse>('/api/run/mssql/test', {
+    method: 'POST',
+    body: JSON.stringify({ connection_string: connectionString || null }),
   });
 }
 
