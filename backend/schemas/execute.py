@@ -1,21 +1,44 @@
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 SqlCellValue = Union[str, int, float, bool, None]
 SqlRow = Dict[str, SqlCellValue]
+SqlDialect = Literal["postgresql", "mssql"]
 
 
 class SqlRunRequest(BaseModel):
-    """Request payload to execute an analytical SQL query against PostgreSQL."""
+    """Request payload to execute an analytical SQL query against PostgreSQL or MSSQL."""
     model_config = ConfigDict(populate_by_name=True)
 
     problem_id: str = Field(validation_alias=AliasChoices("problem_id", "problemId"))
     user_sql: str = Field(min_length=1, validation_alias=AliasChoices("user_sql", "userSql", "userQuery", "code"))
     is_submission: bool = Field(default=False, validation_alias=AliasChoices("is_submission", "isSubmission"))
+    dialect: SqlDialect = Field(default="postgresql")
+    connection_string: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("connection_string", "connectionString"),
+    )
+
+
+class MssqlTestRequest(BaseModel):
+    """Request payload to test connectivity against an external SQL Server instance."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    connection_string: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("connection_string", "connectionString"),
+    )
+
+
+class MssqlTestResponse(BaseModel):
+    """Connectivity check result for an external SQL Server instance."""
+    connected: bool
+    server_version: Optional[str] = None
+    error: Optional[str] = None
 
 
 class SqlRunResponse(BaseModel):
-    """Structured result from PostgreSQL transaction evaluation."""
+    """Structured result from SQL transaction evaluation."""
     model_config = ConfigDict(populate_by_name=True)
 
     passed: bool

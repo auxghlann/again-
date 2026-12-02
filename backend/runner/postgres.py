@@ -1,23 +1,22 @@
-from datetime import date, datetime
-from decimal import Decimal
 import time
-from typing import Dict, List, Optional, TypedDict
+from typing import List, Optional
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 from backend.db.database import DATABASE_URL
-from backend.schemas.execute import SqlCellValue, SqlRow
+from backend.runner.sql_utils import (
+    SqlSandboxResult,
+    evaluate_sql_rows,
+    normalize_cell as _normalize_cell,
+)
+from backend.schemas.execute import SqlRow
 
-
-class SqlSandboxResult(TypedDict):
-    passed: bool
-    status: str
-    runtime_ms: int
-    columns: Optional[List[str]]
-    rows: Optional[List[SqlRow]]
-    expected_rows: Optional[List[SqlRow]]
-    diff: Optional[str]
-    error: Optional[str]
+__all__ = [
+    "SqlSandboxResult",
+    "_normalize_cell",
+    "check_postgres_connection",
+    "run_sql_sandbox",
+]
 
 
 def check_postgres_connection() -> bool:
@@ -29,27 +28,6 @@ def check_postgres_connection() -> bool:
         return True
     except Exception:
         return False
-
-
-def _normalize_cell(val: object) -> SqlCellValue:
-    """Normalizes cell values across Decimal, float, int, date, and string types."""
-    if val is None:
-        return None
-    # Temporal values arrive as date/datetime objects from psycopg2 but are stored
-    # as ISO-8601 strings in test-case fixtures, so both sides must collapse to ISO.
-    # datetime is a subclass of date, so this covers both.
-    if isinstance(val, (date, datetime)):
-        return val.isoformat()
-    if isinstance(val, (int, float, Decimal)):
-        return round(float(val), 6)
-    if isinstance(val, str):
-        try:
-            return round(float(val), 6)
-        except ValueError:
-            return val.strip()
-    if isinstance(val, bool):
-        return val
-    return str(val)
 
 
 def run_sql_sandbox(
@@ -107,37 +85,7 @@ def run_sql_sandbox(
                 exp_rows = [dict(r) for r in cur.fetchall()]
 
         # 5. Evaluate Correctness
-        if exp_rows is not None:
-            # Normalize for comparison
-            normalized_user = [
-                {k.lower(): _normalize_cell(v) for k, v in row.items()}
-                for row in user_rows
-            ]
-            normalized_exp = [
-                {str(k).lower(): _normalize_cell(v) for k, v in row.items()}
-                for row in exp_rows
-            ]
-
-            if len(normalized_user) != len(normalized_exp):
-                passed = False
-                status = "Wrong Answer"
-                diff = (
-                    f"Row count mismatch: expected {len(normalized_exp)} rows, "
-                    f"got {len(normalized_user)} rows."
-                )
-            elif normalized_user != normalized_exp:
-                passed = False
-                status = "Wrong Answer"
-                diff = "Row values mismatch between user output and expected dataset."
-            else:
-                passed = True
-                status = "Accepted"
-                diff = None
-        else:
-            # When no expected fixture exists, running without error does not verify correctness
-            passed = False
-            status = "Executed (No Verification Fixture)"
-            diff = "No canonical solution or expected dataset provided to verify correctness."
+        passed, status, diff = evaluate_sql_rows(user_rows, exp_rows)
 
         return {
             "passed": passed,

@@ -166,10 +166,20 @@ export interface SubmissionItem {
 }
 
 // Execution Sandboxes Schemas
+export type SqlDialect = 'postgresql' | 'mssql';
+
 export interface SqlRunRequest {
   problem_id: string;
   user_sql: string;
   is_submission?: boolean;
+  dialect?: SqlDialect;
+  connection_string?: string | null;
+}
+
+export interface MssqlTestResponse {
+  connected: boolean;
+  server_version?: string | null;
+  error?: string | null;
 }
 
 export interface SqlRunResponse {

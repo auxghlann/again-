@@ -309,14 +309,19 @@ ORDER BY
     const submitBtn = page.locator('#submit-code-btn');
     const consoleOutput = page.locator('#console-output-pre');
 
-    // 1. Editor Ergonomics: Auto-closing pairs & auto-indent
-    await editor.focus();
+    // 1. Editor Ergonomics: Auto-closing pairs via CodeMirror 6 (.cm-content)
+    const cmContent = page.locator('#editor-mount .cm-content');
+    await expect(cmContent).toBeVisible();
     await editor.fill('');
+    await editor.dispatchEvent('input');
+    await cmContent.click();
     await page.keyboard.type('SELECT (');
     expect(await editor.inputValue()).toBe('SELECT ()');
 
     // Test smart quote pairs
     await editor.fill('');
+    await editor.dispatchEvent('input');
+    await cmContent.click();
     await page.keyboard.type('SELECT "item');
     expect(await editor.inputValue()).toBe('SELECT "item"');
 

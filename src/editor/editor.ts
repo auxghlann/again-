@@ -1,15 +1,17 @@
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { sql, PostgreSQL } from '@codemirror/lang-sql';
+import { MSSQL, PostgreSQL, sql } from '@codemirror/lang-sql';
 import { python } from '@codemirror/lang-python';
 import { indentUnit, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
+import type { SqlDialect } from '../types';
 
 export interface EditorController {
   getValue: () => string;
   setValue: (value: string) => void;
+  setSqlDialect: (dialect: SqlDialect) => void;
   focus: () => void;
   destroy: () => void;
   getView: () => EditorView;
@@ -94,14 +96,22 @@ const againHighlightStyle = HighlightStyle.define([
   { tag: t.invalid, color: '#ff5370' },
 ]);
 
+function buildLanguageExtension(kind: 'sql' | 'py', sqlDialect: SqlDialect) {
+  if (kind === 'py') {
+    return python();
+  }
+  return sql({ dialect: sqlDialect === 'mssql' ? MSSQL : PostgreSQL });
+}
+
 export function bindCodeEditor(
   mountContainer: HTMLElement,
   textarea: HTMLTextAreaElement,
   kind: 'sql' | 'py',
   onInput?: (val: string) => void,
-  onCursorChange?: (line: number, col: number) => void
+  onCursorChange?: (line: number, col: number) => void,
+  sqlDialect: SqlDialect = 'postgresql'
 ): EditorController {
-  const langExtension = kind === 'sql' ? sql({ dialect: PostgreSQL }) : python();
+  const languageCompartment = new Compartment();
 
   let isUpdatingFromTextarea = false;
 
@@ -128,7 +138,7 @@ export function bindCodeEditor(
       basicSetup,
       keymap.of([indentWithTab, ...defaultKeymap]),
       indentUnit.of('    '),
-      langExtension,
+      languageCompartment.of(buildLanguageExtension(kind, sqlDialect)),
       againTheme,
       syntaxHighlighting(againHighlightStyle),
       updateListener,
@@ -169,6 +179,12 @@ export function bindCodeEditor(
       if (onInput) {
         onInput(val);
       }
+    },
+    setSqlDialect: (dialect: SqlDialect) => {
+      if (kind !== 'sql') return;
+      view.dispatch({
+        effects: languageCompartment.reconfigure(buildLanguageExtension(kind, dialect)),
+      });
     },
     focus: () => {
       view.focus();

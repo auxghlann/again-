@@ -12,6 +12,11 @@ import {
 } from '../api';
 import { attachShellEvents, renderShell } from '../components/shell';
 import { escapeHtml } from '../components/icons';
+import {
+  getStoredMssqlConnectionString,
+  MSSQL_CONFIG_CHANGED_EVENT,
+  openSettingsModal,
+} from '../components/settingsModal';
 import { showToast } from '../components/toast';
 import { bindCodeEditor, type EditorController } from '../editor/editor';
 import { navigate } from '../router';
@@ -19,6 +24,8 @@ import { setState } from '../state';
 import type {
   CodingProblemDetailResponse,
   PythonRunResponse,
+  SqlDialect,
+  SqlRunRequest,
   SqlRunResponse,
   SubmissionItem,
   TestCaseItem,
@@ -106,6 +113,41 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
   const isSql = problem.language.toLowerCase() === 'sql';
   const kind: 'sql' | 'py' = isSql ? 'sql' : 'py';
   const langLabel = isSql ? 'PostgreSQL' : 'Python 3';
+  const SQL_DIALECT_STORAGE_KEY = 'again_sql_dialect';
+  let activeSqlDialect: SqlDialect =
+    isSql && localStorage.getItem(SQL_DIALECT_STORAGE_KEY) === 'mssql'
+      ? 'mssql'
+      : 'postgresql';
+
+  function getDialectCodeKey(dialect: SqlDialect): string {
+    return dialect === 'mssql' ? `again_code_${problem!.id}_mssql` : `again_code_${problem!.id}`;
+  }
+
+  function getDialectStarter(dialect: SqlDialect): string {
+    if (!isSql) {
+      return problem!.starter_code || '';
+    }
+    if (dialect === 'mssql') {
+      return '-- Write your T-SQL query statement below\n';
+    }
+    return problem!.starter_code || '-- Write your PostgreSQL query statement below\n';
+  }
+
+  function getActiveLanguageLabel(): string {
+    if (!isSql) return 'Python 3';
+    return activeSqlDialect === 'mssql' ? 'T-SQL' : 'PostgreSQL';
+  }
+
+  function buildSqlRunPayload(isSubmission: boolean): SqlRunRequest {
+    const connStr = activeSqlDialect === 'mssql' ? getStoredMssqlConnectionString() : '';
+    return {
+      problem_id: problemId,
+      user_sql: userCode,
+      is_submission: isSubmission,
+      dialect: activeSqlDialect,
+      connection_string: activeSqlDialect === 'mssql' && connStr ? connStr : undefined,
+    };
+  }
 
   // Navigation back breadcrumb
   const planId = problem.plan_id;
@@ -128,9 +170,8 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
   // Stored split layout percentages
   const { splitX, splitY } = getStoredSplitPercentages();
 
-  const localCodeKey = `again_code_${problem.id}`;
-  const starter = problem.starter_code || '-- Write your PostgreSQL query statement below\n';
-  let userCode = localStorage.getItem(localCodeKey) || starter;
+  let userCode =
+    localStorage.getItem(getDialectCodeKey(activeSqlDialect)) || getDialectStarter(activeSqlDialect);
 
   function renderLeftTabBody(): string {
     if (currentLeftTab === 'desc') {
@@ -153,6 +194,9 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
     splitX,
     splitY,
     langLabel,
+    isSql,
+    sqlDialect: activeSqlDialect,
+    hasMssqlConfig: Boolean(getStoredMssqlConnectionString()),
     leftPanelTabsHtml: renderLeftPanelTabs(currentLeftTab, selectedSubmission),
     leftPanelBodyHtml: renderLeftTabBody(),
     consoleHeaderHtml: renderConsoleTabsBar(currentConsoleTab, 'Idle', 'text-brand-muted'),
@@ -247,7 +291,7 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
       (updated) => {
         userCode = updated;
         try {
-          localStorage.setItem(localCodeKey, updated);
+          localStorage.setItem(getDialectCodeKey(activeSqlDialect), updated);
         } catch {
           // ignore
         }
@@ -256,8 +300,73 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
         if (cursorPosEl) {
           cursorPosEl.textContent = `Ln ${line}, Col ${col}`;
         }
-      }
+      },
+      activeSqlDialect
     );
+  }
+
+  // Wire SQL dialect selector and MSSQL settings trigger
+  const dialectSelect = container.querySelector('#sql-dialect-select') as HTMLSelectElement | null;
+  const mssqlConfigBtn = container.querySelector('#mssql-config-btn') as HTMLButtonElement | null;
+
+  function syncMssqlConfigButton(): void {
+    if (!mssqlConfigBtn) return;
+    const isMssql = activeSqlDialect === 'mssql';
+    const hasConfig = Boolean(getStoredMssqlConnectionString());
+    mssqlConfigBtn.className = `${isMssql ? 'inline-flex' : 'hidden'} items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
+      hasConfig
+        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+        : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+    }`;
+    mssqlConfigBtn.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${hasConfig ? 'bg-emerald-400' : 'bg-amber-400'}"></span><span>${hasConfig ? 'MSSQL Configured' : 'Configure MSSQL'}</span>`;
+  }
+
+  if (dialectSelect) {
+    dialectSelect.onchange = () => {
+      const nextDialect: SqlDialect = dialectSelect.value === 'mssql' ? 'mssql' : 'postgresql';
+      if (nextDialect === activeSqlDialect) return;
+
+      // Save current dialect draft before switching
+      const currentCode = editorController ? editorController.getValue() : userCode;
+      try {
+        localStorage.setItem(getDialectCodeKey(activeSqlDialect), currentCode);
+        localStorage.setItem(SQL_DIALECT_STORAGE_KEY, nextDialect);
+      } catch {
+        // ignore
+      }
+
+      // Switch active dialect BEFORE calling setValue so onInput writes to the new dialect's key
+      activeSqlDialect = nextDialect;
+      const nextCode =
+        localStorage.getItem(getDialectCodeKey(nextDialect)) || getDialectStarter(nextDialect);
+      userCode = nextCode;
+
+      if (editorController) {
+        editorController.setSqlDialect(nextDialect);
+        editorController.setValue(nextCode);
+      } else if (textarea) {
+        textarea.value = nextCode;
+      }
+
+      syncMssqlConfigButton();
+      showToast(
+        nextDialect === 'mssql'
+          ? 'Switched to SQL Server (T-SQL).'
+          : 'Switched to PostgreSQL.'
+      );
+    };
+  }
+
+  if (mssqlConfigBtn) {
+    mssqlConfigBtn.onclick = () => openSettingsModal();
+    const handleMssqlConfigChanged = () => {
+      if (!document.body.contains(mssqlConfigBtn)) {
+        window.removeEventListener(MSSQL_CONFIG_CHANGED_EVENT, handleMssqlConfigChanged);
+        return;
+      }
+      syncMssqlConfigButton();
+    };
+    window.addEventListener(MSSQL_CONFIG_CHANGED_EVENT, handleMssqlConfigChanged);
   }
 
   function updateLeftPanel(): void {
@@ -360,12 +469,13 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
   if (resetBtn && textarea) {
     resetBtn.onclick = () => {
       if (confirm('Reset code to starter template?')) {
+        const activeStarter = getDialectStarter(activeSqlDialect);
         if (editorController) {
-          editorController.setValue(starter);
+          editorController.setValue(activeStarter);
         } else {
-          textarea.value = starter;
+          textarea.value = activeStarter;
         }
-        userCode = starter;
+        userCode = activeStarter;
         textarea.dispatchEvent(new Event('input'));
         showToast('Code reset to starter template.');
       }
@@ -425,7 +535,7 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
 
     try {
       if (isSql) {
-        const res = await runSql({ problem_id: problemId, user_sql: userCode, is_submission: isSubmission });
+        const res = await runSql(buildSqlRunPayload(isSubmission));
         handleExecutionResult(res, isSubmission);
       } else {
         const res = await runPython({ problem_id: problemId, user_code: userCode, is_submission: isSubmission });
@@ -441,7 +551,7 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
         selectedSubmission = {
           id: `err_${Date.now()}`,
           problem_id: problemId,
-          language: isSql ? 'PostgreSQL' : 'Python 3',
+          language: getActiveLanguageLabel(),
           status: 'Runtime Error',
           runtime_ms: 0,
           submitted_code: userCode,
@@ -481,7 +591,7 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
       selectedSubmission = {
         id: `sub_${Date.now()}`,
         problem_id: problemId,
-        language: isSql ? 'PostgreSQL' : 'Python 3',
+        language: getActiveLanguageLabel(),
         status: res.status,
         runtime_ms: ms,
         submitted_code: userCode,
@@ -508,7 +618,7 @@ export async function renderProblemView(container: HTMLElement, problemId: strin
 
     if (isAccepted) {
       if (isSql) {
-        runSql({ problem_id: problemId, user_sql: userCode, is_submission: true }).catch(() => {});
+        runSql(buildSqlRunPayload(true)).catch(() => {});
       } else {
         runPython({ problem_id: problemId, user_code: userCode, is_submission: true }).catch(() => {});
       }
