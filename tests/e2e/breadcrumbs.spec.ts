@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Clickable Topbar Breadcrumbs Navigation', () => {
-  test('clicking Practice Library crumb in quiz view navigates to practice catalog', async ({ page }) => {
+  test('clicking Practice crumb in quiz view navigates to practice catalog', async ({ page }) => {
     // Navigate directly to a quiz session
     await page.goto('/#/quiz/sql-basics');
 
@@ -11,9 +11,10 @@ test.describe('Clickable Topbar Breadcrumbs Navigation', () => {
     // Verify breadcrumbs landmark
     const nav = page.locator('header.topbar nav[aria-label="Breadcrumbs"]');
     await expect(nav).toBeVisible();
+    await expect(nav).toContainText('Learn');
 
     // Verify parent breadcrumb link exists with correct href and attributes
-    const practiceCrumb = nav.locator('a.crumb-link', { hasText: 'Practice Library' });
+    const practiceCrumb = nav.locator('a.crumb-link', { hasText: 'Practice' });
     await expect(practiceCrumb).toBeVisible();
     await expect(practiceCrumb).toHaveAttribute('href', '#/practice');
 
@@ -29,7 +30,7 @@ test.describe('Clickable Topbar Breadcrumbs Navigation', () => {
     await expect(page.locator('#practice-grid')).toBeVisible();
   });
 
-  test('clicking Code Library crumb in study plan view navigates to code catalog', async ({ page }) => {
+  test('clicking Code crumb in study plan view navigates to code catalog', async ({ page }) => {
     // Navigate directly to a study plan
     await page.goto('/#/plans/sql-beginner');
 
@@ -39,9 +40,10 @@ test.describe('Clickable Topbar Breadcrumbs Navigation', () => {
     // Verify breadcrumbs landmark
     const nav = page.locator('header.topbar nav[aria-label="Breadcrumbs"]');
     await expect(nav).toBeVisible();
+    await expect(nav).toContainText('Apply');
 
     // Verify parent breadcrumb link exists with correct href
-    const codeCrumb = nav.locator('a.crumb-link', { hasText: 'Code Library' });
+    const codeCrumb = nav.locator('a.crumb-link', { hasText: 'Code' });
     await expect(codeCrumb).toBeVisible();
     await expect(codeCrumb).toHaveAttribute('href', '#/code');
 

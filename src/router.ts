@@ -1,4 +1,4 @@
-import { setState } from './state';
+import { setRoute } from './state';
 
 export interface RouteMatch {
   name: string;
@@ -43,6 +43,16 @@ const routePatterns: RoutePattern[] = [
     paramNames: [],
   },
   {
+    name: 'project',
+    regex: /^#\/projects\/([^/?#]+)$/,
+    paramNames: ['id'],
+  },
+  {
+    name: 'projects',
+    regex: /^#\/projects\/?$/,
+    paramNames: [],
+  },
+  {
     name: 'code',
     regex: /^#\/(?:code|plans)\/?$/,
     paramNames: [],
@@ -84,10 +94,7 @@ export function navigate(path: string): void {
 
 function handleHashChange(): void {
   const match = parseHash(window.location.hash);
-  setState({
-    activeRoute: match.name,
-    routeParams: match.params,
-  });
+  setRoute(match.name, match.params);
 }
 
 export function initRouter(): void {

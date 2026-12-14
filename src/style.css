@@ -14,12 +14,12 @@
 }
 
 :root {
-  --bg: #f3f5f9;
+  --bg: #f7f8fa;
   --surface: #ffffff;
-  --surface2: #f7f8fb;
-  --line: #e2e6ee;
-  --text: #0e1a2c;
-  --muted: #68758a;
+  --surface2: #f2f4f8;
+  --line: #e4e7ee;
+  --text: #05192d;
+  --muted: #5c6a7e;
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -88,7 +88,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid #7c6cf7;
+  outline: 2px solid #059669;
   outline-offset: 2px;
 }
 

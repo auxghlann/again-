@@ -1,9 +1,11 @@
 from datetime import date, datetime
 from decimal import Decimal
+import time
 from typing import List, Optional, Tuple, TypedDict
 import sqlglot
 from sqlglot import exp
 
+from backend.runner.sql_engine import SqlEngine, SqlEngineConnectionError
 from backend.schemas.execute import SqlCellValue, SqlRow
 
 
@@ -41,10 +43,18 @@ def normalize_cell(val: object) -> SqlCellValue:
     if isinstance(val, (int, float, Decimal)):
         return round(float(val), 6)
     if isinstance(val, str):
+        stripped = val.strip()
         try:
-            return round(float(val), 6)
+            return round(float(stripped), 6)
         except ValueError:
-            return val.strip()
+            pass
+        # Normalize ISO-like datetime strings ('YYYY-MM-DD HH:MM:SS' vs 'YYYY-MM-DDTHH:MM:SS')
+        if len(stripped) >= 19 and stripped[4:5] == "-" and stripped[10:11] in (" ", "T"):
+            try:
+                return datetime.fromisoformat(stripped).isoformat()
+            except ValueError:
+                pass
+        return stripped
     if isinstance(val, bool):
         return val
     return str(val)
@@ -121,3 +131,79 @@ def transpile_setup_sql(
                 )
         compiled.append(stmt.sql(dialect=target_dialect))
     return ";\n".join(compiled) + (";" if compiled else "")
+
+
+def execute_sql_query(
+    engine: SqlEngine,
+    user_sql: str,
+    setup_sql: Optional[str] = None,
+    canonical_sql: Optional[str] = None,
+    expected_rows: Optional[List[SqlRow]] = None,
+    connection_string: Optional[str] = None,
+) -> SqlSandboxResult:
+    """Executes a single analytical SQL query inside BEGIN ... ROLLBACK via any SqlEngine."""
+    try:
+        conn = engine.connect(connection_string=connection_string)
+    except SqlEngineConnectionError as exc:
+        return {
+            "passed": False,
+            "status": "Runtime Error",
+            "runtime_ms": 0,
+            "columns": None,
+            "rows": None,
+            "expected_rows": expected_rows,
+            "diff": None,
+            "error": str(exc),
+        }
+
+    cur = engine.open_cursor(conn)
+    try:
+        engine.init_session(cur)
+
+        if setup_sql and setup_sql.strip():
+            compiled_setup = engine.compile_setup_sql(setup_sql)
+            if compiled_setup:
+                engine.execute_script(cur, compiled_setup)
+
+        start_time = time.perf_counter()
+        user_cols, user_rows = engine.execute_query_and_fetch(cur, user_sql)
+        elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+
+        exp_rows = expected_rows
+        if (
+            not exp_rows
+            and engine.supports_canonical_fallback
+            and canonical_sql
+            and canonical_sql.strip()
+        ):
+            _, exp_rows = engine.execute_query_and_fetch(cur, canonical_sql)
+
+        passed, status, diff = evaluate_sql_rows(user_rows, exp_rows)
+
+        return {
+            "passed": passed,
+            "status": status,
+            "runtime_ms": max(elapsed_ms, 1),
+            "columns": user_cols,
+            "rows": user_rows,
+            "expected_rows": exp_rows,
+            "diff": diff,
+            "error": None,
+        }
+    except Exception as exc:
+        return {
+            "passed": False,
+            "status": "Runtime Error",
+            "runtime_ms": 0,
+            "columns": None,
+            "rows": None,
+            "expected_rows": expected_rows,
+            "diff": None,
+            "error": engine.format_error(exc),
+        }
+    finally:
+        for action in (conn.rollback, cur.close, conn.close):
+            try:
+                action()
+            except Exception:
+                pass

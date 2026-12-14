@@ -5,9 +5,10 @@ from sqlalchemy.orm import Session
 from backend.db.database import get_db_session
 from backend.db.queries.problems import get_coding_problem
 from backend.db.queries.submissions import record_submission
-from backend.runner.mssql import check_mssql_connection, run_mssql_sandbox
-from backend.runner.postgres import run_sql_sandbox
+from backend.runner.mssql import check_mssql_connection
 from backend.runner.python import run_python_sandbox
+from backend.runner.sql_engine import get_sql_engine
+from backend.runner.sql_utils import execute_sql_query
 from backend.schemas.execute import (
     MssqlTestRequest,
     MssqlTestResponse,
@@ -59,22 +60,16 @@ def execute_sql(
     setup_sql = prob.get("setup_sql")
     canonical_sql = prob.get("canonical_solution")
 
-    if payload.dialect == "mssql":
-        result = run_mssql_sandbox(
-            user_sql=payload.user_sql,
-            setup_sql=setup_sql if isinstance(setup_sql, str) else None,
-            expected_rows=expected_rows,
-            connection_string=payload.connection_string,
-        )
-        submission_lang = "T-SQL"
-    else:
-        result = run_sql_sandbox(
-            user_sql=payload.user_sql,
-            setup_sql=setup_sql if isinstance(setup_sql, str) else None,
-            canonical_sql=canonical_sql if isinstance(canonical_sql, str) else None,
-            expected_rows=expected_rows,
-        )
-        submission_lang = "SQL"
+    engine = get_sql_engine(payload.dialect)
+    result = execute_sql_query(
+        engine=engine,
+        user_sql=payload.user_sql,
+        setup_sql=setup_sql if isinstance(setup_sql, str) else None,
+        canonical_sql=canonical_sql if isinstance(canonical_sql, str) else None,
+        expected_rows=expected_rows,
+        connection_string=payload.connection_string,
+    )
+    submission_lang = engine.submission_label
 
     # Record submission attempt only if is_submission is requested
     if payload.is_submission:

@@ -37,7 +37,10 @@ test.describe('Coding Workbench Lifecycle & Anomaly Guard', () => {
     } catch { }
   });
 
-  test('full user flow: navigation, markdown table rendering, incomplete code rejection, and verified solved state', async ({ page }) => {
+  test('full user flow: navigation, markdown table rendering, incomplete code rejection, and verified solved state', async ({
+    page,
+    context,
+  }) => {
     // 1. Navigate from sidebar to Code Library
     await page.goto('/');
     const codeNav = page.locator('aside a[data-nav="code"]');
@@ -45,7 +48,7 @@ test.describe('Coding Workbench Lifecycle & Anomaly Guard', () => {
     await codeNav.click();
 
     await expect(page).toHaveURL(/#\/code/);
-    await expect(page.locator('.topbar')).toContainText('Code Library');
+    await expect(page.locator('.topbar')).toContainText('Code');
 
     // 2. Select SQL Beginner Study Plan
     const sqlBeginnerCard = page.locator('a.card[href="#/plans/sql-beginner"]');
@@ -64,13 +67,17 @@ test.describe('Coding Workbench Lifecycle & Anomaly Guard', () => {
       await expect(probTick).not.toHaveClass(/\bdone\b/);
     }
 
-    // 4. Open Low Stock Inventory Alert problem workbench
-    await probItem.click();
-    await expect(page).toHaveURL(new RegExp(`#/problem/sql-beginner%3Alow-stock-inventory-alert|#/problem/${probId}`));
-    await expect(page.locator('#bento-left')).toContainText('Low Stock Inventory Alert');
+    // 4. Open Low Stock Inventory Alert problem workbench in a new tab
+    const [wbPage] = await Promise.all([
+      context.waitForEvent('page'),
+      probItem.click(),
+    ]);
+    await wbPage.waitForLoadState();
+    await expect(wbPage).toHaveURL(new RegExp(`#/problem/sql-beginner%3Alow-stock-inventory-alert|#/problem/${probId}`));
+    await expect(wbPage.locator('#bento-left')).toContainText('Low Stock Inventory Alert');
 
     // Verify markdown rendering: description should contain formatted headings and tables
-    const descSection = page.locator('#left-card-body');
+    const descSection = wbPage.locator('#left-card-body');
     await expect(descSection).toBeVisible();
     await expect(descSection.locator('h3').first()).toBeVisible();
     const descTable = descSection.locator('table').first();
@@ -78,54 +85,45 @@ test.describe('Coding Workbench Lifecycle & Anomaly Guard', () => {
     await expect(descTable).toContainText('item_id');
 
     // Verify editor has comment-only starter code without SQL query statement
-    const editor = page.locator('#code-textarea');
+    const editor = wbPage.locator('#code-textarea');
     await expect(editor).toBeVisible();
     const starterCode = await editor.inputValue();
     expect(starterCode).toContain('-- Write your PostgreSQL query statement below');
     expect(starterCode).not.toContain('SELECT');
 
     // Verify Testcase tab displays populated Input and Expected Output tables on load
-    const tcBox = page.locator('.tc-box');
+    const tcBox = wbPage.locator('.tc-box');
     await expect(tcBox).toBeVisible();
     await expect(tcBox).toContainText('INPUT');
     await expect(tcBox).toContainText('EXPECTED OUTPUT');
     await expect(tcBox).toContainText('item_id');
 
     // 5. NEGATIVE PATH: Run with incomplete starter code (which omits WHERE filter)
-    const runBtn = page.locator('#run-code-btn');
+    const runBtn = wbPage.locator('#run-code-btn');
     await runBtn.click();
 
-    const statusPill = page.locator('#execution-status-pill');
+    const statusPill = wbPage.locator('#execution-status-pill');
     await expect(statusPill).not.toHaveText('RUNNING', { timeout: 15000 });
 
     // Console output should indicate Wrong Answer due to row count mismatch
-    const consoleOutput = page.locator('#console-output-pre');
+    const consoleOutput = wbPage.locator('#console-output-pre');
     await expect(consoleOutput).toBeVisible();
     const runOutputText = await consoleOutput.innerText();
     expect(runOutputText).toMatch(/Wrong Answer|Error|mismatch/i);
 
     // 6. NEGATIVE PATH: Submit with incomplete starter code
-    const submitBtn = page.locator('#submit-code-btn');
+    const submitBtn = wbPage.locator('#submit-code-btn');
     await submitBtn.click();
     await expect(statusPill).not.toHaveText('RUNNING', { timeout: 15000 });
 
-    // 7. Verify Anomaly Guard: Navigate back to Study Plan and ensure problem is STILL NOT SOLVED
-    const backBtn = page.locator('#crumb-back-btn');
-    if (await backBtn.isVisible()) {
-      await backBtn.click();
-    } else {
-      await page.goto('/#/plans/sql-beginner');
-    }
-
+    // 7. Verify Anomaly Guard: Reload Study Plan tab and ensure problem is STILL NOT SOLVED
+    await page.reload();
     await expect(page).toHaveURL(/#\/plans\/sql-beginner/);
     if (!isInitiallyDone) {
       await expect(probTick).not.toHaveClass(/\bdone\b/);
     }
 
-    // 8. POSITIVE PATH: Re-open problem and input correct working solution
-    await probItem.click();
-    await expect(page).toHaveURL(new RegExp(`#/problem/sql-beginner%3Alow-stock-inventory-alert|#/problem/${probId}`));
-
+    // 8. POSITIVE PATH: Input correct working solution in the workbench tab
     const validSolution = `SELECT
     item_id,
     item_name,
@@ -155,11 +153,12 @@ ORDER BY
     await expect(statusPill).not.toHaveText('RUNNING', { timeout: 15000 });
 
     // Verify submission toast
-    const toast = page.locator('#toast');
+    const toast = wbPage.locator('#toast');
     await expect(toast).toContainText('Accepted');
+    await wbPage.close();
 
-    // 9. Navigate back to Study Plan and verify problem is NOW MARKED SOLVED
-    await page.goto('/#/plans/sql-beginner');
+    // 9. Reload Study Plan tab and verify problem is NOW MARKED SOLVED
+    await page.reload();
     await expect(page).toHaveURL(/#\/plans\/sql-beginner/);
     await expect(probTick).toHaveClass(/\bdone\b/);
 
@@ -170,7 +169,7 @@ ORDER BY
       await page.request.delete(`http://127.0.0.1:8000/api/submissions/${subs[0].id}`);
     }
 
-    // 10. Verify SQL Advance track and Markdown table rendering
+    // 10. Verify SQL Advance track and Markdown table rendering in new workbench tab
     await page.goto('/#/code');
     const sqlAdvCard = page.locator('a.card[href="#/plans/sql-advance"]');
     await expect(sqlAdvCard).toBeVisible();
@@ -178,12 +177,17 @@ ORDER BY
 
     const advProblem = page.locator('.row[data-pid="sql-advance:department-top-three-salaries"]');
     await expect(advProblem).toBeVisible();
-    await advProblem.click();
+    const [advPage] = await Promise.all([
+      context.waitForEvent('page'),
+      advProblem.click(),
+    ]);
+    await advPage.waitForLoadState();
 
     // Verify markdown tables rendered inside description
-    const renderedTable = page.locator('#left-card-body table');
+    const renderedTable = advPage.locator('#left-card-body table');
     await expect(renderedTable.first()).toBeVisible();
     await expect(renderedTable.first()).toContainText('salary');
+    await advPage.close();
   });
 
   test('retractable sidebar: collapses to rail mode, expands to full width, and persists in localStorage', async ({ page }) => {

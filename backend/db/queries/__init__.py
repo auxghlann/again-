@@ -33,6 +33,13 @@ from backend.db.queries.problems import (
     update_coding_problem,
     update_test_case,
 )
+from backend.db.queries.projects import (
+    delete_project_submission,
+    get_project_detail,
+    list_project_submissions,
+    list_projects,
+    record_project_submission,
+)
 from backend.db.queries.submissions import (
     clear_problem_submissions,
     delete_submission,
@@ -71,6 +78,12 @@ __all__ = [
     "get_test_cases",
     "update_test_case",
     "delete_test_case",
+    # Projects
+    "list_projects",
+    "get_project_detail",
+    "list_project_submissions",
+    "record_project_submission",
+    "delete_project_submission",
     # Submissions
     "record_submission",
     "list_submissions",

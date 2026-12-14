@@ -209,6 +209,112 @@ export interface PythonRunResponse {
   error?: string | null;
 }
 
+// Real-World Projects & Multi-Step Pipeline Schemas
+export interface ProjectSourceTable {
+  name: string;
+  description?: string | null;
+  columns: string[];
+  rows: SqlRow[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  domain: string;
+  difficulty: DifficultyLevel | string;
+  language: string;
+  tags: string[];
+  order_index: number;
+  total_steps: number;
+  solved: boolean;
+  submission_count: number;
+}
+
+export interface ProjectStepExpectedOutput {
+  columns: string[];
+  rows: SqlRow[];
+}
+
+export interface ProjectStepItem {
+  id: string;
+  project_id: string;
+  step_order: number;
+  model_name: string;
+  layer: 'staging' | 'intermediate' | 'dimension' | 'fact' | 'mart' | string;
+  depends_on: string[];
+  title: string;
+  description_md: string;
+  starter_code: string;
+  validation_order_by?: string | null;
+  expected_output: ProjectStepExpectedOutput;
+}
+
+export interface ProjectDetailResponse {
+  id: string;
+  title: string;
+  subtitle: string;
+  domain: string;
+  difficulty: DifficultyLevel | string;
+  language: string;
+  tags: string[];
+  overview_md: string;
+  source_tables: ProjectSourceTable[];
+  order_index: number;
+  solved: boolean;
+  steps: ProjectStepItem[];
+}
+
+export interface ProjectSubmissionItem {
+  id: string;
+  project_id: string;
+  language: string;
+  status: SubmissionStatus | string;
+  passed_steps: number;
+  total_steps: number;
+  runtime_ms: number;
+  submitted_steps: Record<string, string>;
+  created_at: string;
+}
+
+export interface PipelineRunRequest {
+  project_id: string;
+  steps: Record<string, string>;
+  up_to_step_order?: number | null;
+  is_submission?: boolean;
+  dialect?: SqlDialect;
+  connection_string?: string | null;
+}
+
+export interface PipelineStepRunResult {
+  step_id: string;
+  step_order: number;
+  model_name: string;
+  layer: string;
+  title: string;
+  passed: boolean;
+  status: string;
+  runtime_ms: number;
+  columns?: string[] | null;
+  rows?: SqlRow[] | null;
+  expected_rows?: SqlRow[] | null;
+  diff?: string | null;
+  error?: string | null;
+}
+
+export interface PipelineRunResponse {
+  passed: boolean;
+  status: string;
+  passed_steps: number;
+  total_steps: number;
+  executed_steps: number;
+  runtime_ms: number;
+  dialect: string;
+  steps: PipelineStepRunResult[];
+  error?: string | null;
+  submission_id?: string | null;
+}
+
 // System Health Diagnostics Schema
 export interface HealthResponse {
   status: string;

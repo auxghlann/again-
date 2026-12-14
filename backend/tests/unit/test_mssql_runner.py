@@ -56,25 +56,33 @@ def test_transpile_setup_sql_supports_other_dialects():
 
 
 def test_transpile_setup_sql_across_all_catalog_fixtures():
+    import json
+
     catalog_dir = Path(__file__).resolve().parents[2] / "populate_catalog"
-    files = sorted(glob.glob(str(catalog_dir / "sql_*.py")))
-    if not files:
+    plan_files = sorted((catalog_dir / "study_plans").glob("*.json")) if (catalog_dir / "study_plans").is_dir() else []
+    project_files = sorted((catalog_dir / "projects").glob("*.json")) if (catalog_dir / "projects").is_dir() else []
+    if not plan_files and not project_files:
         # populate_catalog is gitignored in fresh clones; skip gracefully if absent
         return
 
     count = 0
-    for file_path in files:
-        spec = importlib.util.spec_from_file_location("catalog_mod", file_path)
-        assert spec is not None and spec.loader is not None
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        for problem in getattr(mod, "PROBLEMS", []):
+    for file_path in plan_files:
+        data = json.loads(file_path.read_text(encoding="utf-8"))
+        for problem in data.get("problems", []):
             setup_sql = problem.get("setup_sql") or ""
             if setup_sql.strip():
                 compiled = transpile_setup_sql(setup_sql, target_dialect="tsql")
                 assert compiled.strip(), f"Empty transpilation for {problem['id']}"
                 assert "CREATE TEMP TABLE" not in compiled.upper()
                 count += 1
+    for file_path in project_files:
+        proj = json.loads(file_path.read_text(encoding="utf-8"))
+        setup_sql = proj.get("setup_sql") or ""
+        if setup_sql.strip():
+            compiled = transpile_setup_sql(setup_sql, target_dialect="tsql")
+            assert compiled.strip(), f"Empty transpilation for project {proj['id']}"
+            assert "CREATE TEMP TABLE" not in compiled.upper()
+            count += 1
     assert count > 0
 
 
