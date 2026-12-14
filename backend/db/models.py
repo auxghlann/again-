@@ -181,3 +181,102 @@ class UserCodingSubmission(Base):
             name="check_submission_status",
         ),
     )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(sa.String, primary_key=True)
+    title: Mapped[str] = mapped_column(sa.String, nullable=False)
+    subtitle: Mapped[str] = mapped_column(sa.String, nullable=False)
+    domain: Mapped[str] = mapped_column(sa.String, nullable=False)
+    difficulty: Mapped[str] = mapped_column(sa.String, nullable=False)
+    language: Mapped[str] = mapped_column(sa.String, default="sql", nullable=False)
+    tags_json: Mapped[Optional[Any]] = mapped_column(sa.JSON, nullable=True)
+    overview_md: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    setup_sql: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    source_tables_json: Mapped[Optional[Any]] = mapped_column(sa.JSON, nullable=True)
+    order_index: Mapped[int] = mapped_column(sa.Integer, default=0, nullable=False)
+
+    steps: Mapped[List["ProjectStep"]] = relationship(
+        "ProjectStep",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ProjectStep.step_order",
+    )
+    submissions: Mapped[List["ProjectSubmission"]] = relationship(
+        "ProjectSubmission",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ProjectSubmission.created_at.desc()",
+    )
+
+    __table_args__ = (
+        sa.CheckConstraint("difficulty IN ('Easy', 'Medium', 'Hard')", name="check_project_difficulty"),
+    )
+
+
+class ProjectStep(Base):
+    __tablename__ = "project_steps"
+
+    id: Mapped[str] = mapped_column(sa.String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        sa.String,
+        sa.ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    step_order: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    model_name: Mapped[str] = mapped_column(sa.String, nullable=False)
+    layer: Mapped[str] = mapped_column(sa.String, nullable=False)
+    depends_on_json: Mapped[Optional[Any]] = mapped_column(sa.JSON, nullable=True)
+    title: Mapped[str] = mapped_column(sa.String, nullable=False)
+    description_md: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    starter_code: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    canonical_sql: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    validation_order_by: Mapped[Optional[str]] = mapped_column(sa.String, nullable=True)
+    expected_output_json: Mapped[Any] = mapped_column(sa.JSON, nullable=False)
+
+    project: Mapped["Project"] = relationship("Project", back_populates="steps")
+
+    __table_args__ = (
+        sa.CheckConstraint(
+            "layer IN ('staging', 'intermediate', 'dimension', 'fact', 'mart')",
+            name="check_project_step_layer",
+        ),
+        sa.UniqueConstraint("project_id", "step_order", name="uq_project_step_order"),
+    )
+
+
+class ProjectSubmission(Base):
+    __tablename__ = "project_submissions"
+
+    id: Mapped[str] = mapped_column(sa.String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        sa.String,
+        sa.ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    language: Mapped[str] = mapped_column(sa.String, nullable=False)
+    status: Mapped[str] = mapped_column(sa.String, nullable=False)
+    passed_steps: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    total_steps: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    runtime_ms: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    submitted_steps_json: Mapped[Any] = mapped_column(sa.JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        server_default=sa.func.now(),
+        nullable=False,
+    )
+
+    project: Mapped["Project"] = relationship("Project", back_populates="submissions")
+
+    __table_args__ = (
+        sa.CheckConstraint(
+            "status IN ('Accepted', 'Wrong Answer', 'Runtime Error', 'Timeout')",
+            name="check_project_submission_status",
+        ),
+    )

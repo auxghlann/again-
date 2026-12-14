@@ -4,7 +4,12 @@ import type {
   FastApiValidationError,
   HealthResponse,
   MssqlTestResponse,
+  PipelineRunRequest,
+  PipelineRunResponse,
   PracticeTopicCard,
+  ProjectDetailResponse,
+  ProjectSubmissionItem,
+  ProjectSummary,
   PythonRunRequest,
   PythonRunResponse,
   QuizDetailResponse,
@@ -186,6 +191,36 @@ export async function testMssqlConnection(
 
 export async function runPython(data: PythonRunRequest): Promise<PythonRunResponse> {
   return apiRequest<PythonRunResponse>('/api/run/python', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function getProjects(): Promise<ProjectSummary[]> {
+  return apiRequest<ProjectSummary[]>('/api/projects');
+}
+
+export async function getProjectDetail(projectId: string): Promise<ProjectDetailResponse> {
+  return apiRequest<ProjectDetailResponse>(`/api/projects/${encodeURIComponent(projectId)}`);
+}
+
+export async function getProjectSubmissions(projectId: string): Promise<ProjectSubmissionItem[]> {
+  return apiRequest<ProjectSubmissionItem[]>(
+    `/api/projects/${encodeURIComponent(projectId)}/submissions`
+  );
+}
+
+export async function deleteProjectSubmission(
+  submissionId: string
+): Promise<{ status: string }> {
+  return apiRequest<{ status: string }>(
+    `/api/projects/submissions/${encodeURIComponent(submissionId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function runPipeline(data: PipelineRunRequest): Promise<PipelineRunResponse> {
+  return apiRequest<PipelineRunResponse>('/api/run/pipeline', {
     method: 'POST',
     body: JSON.stringify(data),
   });

@@ -177,8 +177,8 @@ test.describe('Catalog Responsiveness & Sidebar Retraction', () => {
     await firstCard.click();
     await expect(page.locator('#problem-list-container')).toBeVisible();
 
-    // Navigate back to Code Library via breadcrumb
-    const codeCrumb = page.locator('header.topbar nav[aria-label="Breadcrumbs"] a.crumb-link', { hasText: 'Code Library' });
+    // Navigate back to Code catalog via breadcrumb
+    const codeCrumb = page.locator('header.topbar nav[aria-label="Breadcrumbs"] a.crumb-link', { hasText: 'Code' });
     await expect(codeCrumb).toBeVisible();
     await codeCrumb.click();
 

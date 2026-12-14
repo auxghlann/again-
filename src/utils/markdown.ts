@@ -4,19 +4,23 @@ import { escapeHtml } from '../components/icons';
  * Parses inline markdown: bold, italic, and inline code.
  */
 function parseInline(text: string): string {
-  // Inline code: `code`
-  let out = text.replace(/`([^`]+)`/g, (_m, code) => {
-    return `<code class="px-1.5 py-0.5 rounded bg-brand-surface2 border border-brand-line font-mono text-[11px] text-brand-text">${escapeHtml(code)}</code>`;
+  // Escape raw HTML first so nested formatting (e.g. **`stg_customers`**) never double-escapes tags
+  const codeTokens: string[] = [];
+  let out = escapeHtml(text).replace(/`([^`]+)`/g, (_m, code: string) => {
+    const idx = codeTokens.push(code) - 1;
+    return `@@CODE_TOKEN_${idx}@@`;
   });
 
   // Bold: **text**
-  out = out.replace(/\*\*([^*]+)\*\*/g, (_m, bold) => {
-    return `<strong class="font-semibold text-brand-text">${escapeHtml(bold)}</strong>`;
-  });
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-brand-text">$1</strong>');
 
   // Italic: *text* (when not preceded or followed by another asterisk)
-  out = out.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, (_m, italic) => {
-    return `<em class="italic text-brand-text">${escapeHtml(italic)}</em>`;
+  out = out.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em class="italic text-brand-text">$1</em>');
+
+  // Restore inline code spans
+  out = out.replace(/@@CODE_TOKEN_(\d+)@@/g, (_m, idxStr: string) => {
+    const code = codeTokens[Number(idxStr)] ?? '';
+    return `<code class="px-1 py-0.5 rounded bg-brand-surface2 font-mono text-[12px] text-brand-text">${code}</code>`;
   });
 
   return out;
@@ -89,7 +93,7 @@ function tryParseTable(block: string): string | null {
   `;
 
   const tableHtml = `
-    <div class="my-3 overflow-x-auto rounded-lg border border-brand-line bg-brand-surface shadow-xs">
+    <div class="my-3.5 overflow-x-auto rounded-md border border-brand-line bg-brand-surface">
       <table class="w-full text-left text-xs font-mono">
         ${theadHtml}
         ${tbodyHtml}
@@ -106,6 +110,108 @@ function tryParseTable(block: string): string | null {
     result += `<p class="my-2 leading-relaxed text-brand-text text-sm">${parseInline(postText).replace(/\n/g, '<br>')}</p>`;
   }
   return result;
+}
+
+interface ParsedListItem {
+  indent: number;
+  type: 'ul' | 'ol';
+  content: string;
+}
+
+function parseListLine(line: string): ParsedListItem | null {
+  const ulMatch = /^(\s*)[-*]\s+(.*)$/.exec(line);
+  if (ulMatch) {
+    return {
+      indent: ulMatch[1].replace(/\t/g, '  ').length,
+      type: 'ul',
+      content: ulMatch[2].trim(),
+    };
+  }
+  const olMatch = /^(\s*)\d+\.\s+(.*)$/.exec(line);
+  if (olMatch) {
+    return {
+      indent: olMatch[1].replace(/\t/g, '  ').length,
+      type: 'ol',
+      content: olMatch[2].trim(),
+    };
+  }
+  return null;
+}
+
+function renderListAt(
+  items: ParsedListItem[],
+  startIdx: number,
+  baseIndent: number,
+  depth: number
+): [string, number] {
+  const listType = items[startIdx].type;
+  const tag = listType === 'ol' ? 'ol' : 'ul';
+  const markerClass =
+    listType === 'ol'
+      ? 'list-decimal'
+      : depth === 0
+      ? 'list-disc'
+      : depth === 1
+      ? 'list-[circle]'
+      : 'list-[square]';
+  const spacingClass = depth === 0 ? 'my-2 space-y-1' : 'mt-1 space-y-1';
+  const listClass = `${markerClass} list-outside pl-5 ${spacingClass} text-brand-text text-sm`;
+
+  const liParts: string[] = [];
+  let i = startIdx;
+
+  while (i < items.length) {
+    const item = items[i];
+    if (item.indent < baseIndent) break;
+    if (item.indent === baseIndent && item.type !== listType) break;
+
+    if (item.indent > baseIndent) {
+      const [nestedHtml, nextIdx] = renderListAt(items, i, item.indent, depth + 1);
+      if (liParts.length > 0) {
+        const lastIdx = liParts.length - 1;
+        liParts[lastIdx] = liParts[lastIdx].replace(/<\/li>$/, `${nestedHtml}</li>`);
+      } else {
+        liParts.push(`<li>${nestedHtml}</li>`);
+      }
+      i = nextIdx;
+      continue;
+    }
+
+    let liBody = parseInline(item.content);
+    i++;
+
+    while (i < items.length && items[i].indent > baseIndent) {
+      const [nestedHtml, nextIdx] = renderListAt(items, i, items[i].indent, depth + 1);
+      liBody += nestedHtml;
+      i = nextIdx;
+    }
+
+    liParts.push(`<li class="leading-relaxed">${liBody}</li>`);
+  }
+
+  return [`<${tag} class="${listClass}">${liParts.join('')}</${tag}>`, i];
+}
+
+function renderListItems(items: ParsedListItem[]): string {
+  const out: string[] = [];
+  let idx = 0;
+  while (idx < items.length) {
+    const [html, nextIdx] = renderListAt(items, idx, items[idx].indent, 0);
+    out.push(html);
+    idx = nextIdx;
+  }
+  return out.join('\n');
+}
+
+function renderHeading(level: number, text: string): string {
+  const headingText = parseInline(text);
+  if (level === 1) {
+    return `<h1 class="text-xl font-bold tracking-tight text-brand-text mt-4 mb-2">${headingText}</h1>`;
+  }
+  if (level === 2) {
+    return `<h2 class="text-base font-bold tracking-tight text-brand-text mt-4 mb-2">${headingText}</h2>`;
+  }
+  return `<h3 class="text-xs font-bold uppercase tracking-wider text-brand-muted mt-3 mb-1.5">${headingText}</h3>`;
 }
 
 /**
@@ -135,32 +241,53 @@ export function renderMarkdown(markdown: string): string {
       return tableHtml;
     }
 
-    const blockLines = trimmed.split('\n');
+    // Preserve per-line leading indentation for nested lists while ignoring blank boundary lines
+    const blockLines = rawBlock.replace(/^\n+|\n+$/g, '').split('\n');
+    const segments: string[] = [];
+    let paraBuf: string[] = [];
+    let listBuf: ParsedListItem[] = [];
 
-    // Headings
-    const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
-    if (hMatch) {
-      const level = hMatch[1].length;
-      const headingText = parseInline(hMatch[2]);
-      if (level === 1) return `<h1 class="text-xl font-bold tracking-tight text-brand-text mt-4 mb-2">${headingText}</h1>`;
-      if (level === 2) return `<h2 class="text-base font-bold tracking-tight text-brand-text mt-4 mb-2">${headingText}</h2>`;
-      return `<h3 class="text-xs font-bold uppercase tracking-wider text-brand-muted mt-3 mb-1.5">${headingText}</h3>`;
+    const flushPara = () => {
+      if (paraBuf.length === 0) return;
+      segments.push(
+        `<p class="my-2 leading-relaxed text-brand-text text-sm">${parseInline(paraBuf.join('\n')).replace(/\n/g, '<br>')}</p>`
+      );
+      paraBuf = [];
+    };
+
+    const flushList = () => {
+      if (listBuf.length === 0) return;
+      segments.push(renderListItems(listBuf));
+      listBuf = [];
+    };
+
+    for (const line of blockLines) {
+      const trimmedLine = line.trim();
+      if (!trimmedLine) continue;
+
+      const hMatch = /^(#{1,3})\s+(.*)$/.exec(trimmedLine);
+      if (hMatch) {
+        flushPara();
+        flushList();
+        segments.push(renderHeading(hMatch[1].length, hMatch[2]));
+        continue;
+      }
+
+      const listItem = parseListLine(line);
+      if (listItem) {
+        flushPara();
+        listBuf.push(listItem);
+        continue;
+      }
+
+      flushList();
+      paraBuf.push(trimmedLine);
     }
 
-    // Bullet list
-    if (blockLines.every((l) => /^[-*]\s+/.test(l.trim()))) {
-      const items = blockLines.map((l) => `<li>${parseInline(l.trim().replace(/^[-*]\s+/, ''))}</li>`).join('');
-      return `<ul class="list-disc list-inside space-y-1 my-2 text-brand-text text-sm">${items}</ul>`;
-    }
+    flushPara();
+    flushList();
 
-    // Ordered list
-    if (blockLines.every((l) => /^\d+\.\s+/.test(l.trim()))) {
-      const items = blockLines.map((l) => `<li>${parseInline(l.trim().replace(/^\d+\.\s+/, ''))}</li>`).join('');
-      return `<ol class="list-decimal list-inside space-y-1 my-2 text-brand-text text-sm">${items}</ol>`;
-    }
-
-    // Regular paragraph
-    return `<p class="my-2 leading-relaxed text-brand-text text-sm">${parseInline(trimmed).replace(/\n/g, '<br>')}</p>`;
+    return segments.join('\n');
   });
 
   return rendered.filter(Boolean).join('\n');

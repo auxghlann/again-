@@ -7,6 +7,7 @@ from backend.routes.catalog import router as catalog_router
 from backend.routes.execute import router as execute_router
 from backend.routes.health import router as health_router
 from backend.routes.problems import router as problems_router
+from backend.routes.projects import router as projects_router
 from backend.routes.quiz import router as quiz_router
 
 
@@ -41,6 +42,7 @@ app.include_router(health_router, prefix="/api")
 app.include_router(catalog_router, prefix="/api")
 app.include_router(quiz_router, prefix="/api")
 app.include_router(problems_router, prefix="/api")
+app.include_router(projects_router, prefix="/api")
 app.include_router(execute_router, prefix="/api")
 
 
